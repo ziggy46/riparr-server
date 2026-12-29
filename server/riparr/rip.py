@@ -2156,7 +2156,7 @@ def pick_extras(titles, main, min_seconds):
     copy of it, not a "play all" of the others, and each only once."""
     if not main or looks_obfuscated(titles, min_seconds):
         return []
-    cands = [t for t in titles
+    cands = [t for t in tv.comparable_segments(titles)
              if t["index"] != main["index"] and t["seconds"] >= min_seconds
              and t["seconds"] < main["seconds"] * 0.6]
 

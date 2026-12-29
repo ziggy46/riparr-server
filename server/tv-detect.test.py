@@ -124,6 +124,18 @@ DECOYS = [{"index": i, "seconds": 6000 - i, "bytes": 24 * GB - i * 1000,
            "segments": "1", "chapters": 20} for i in range(8)]
 check("decoys share a segment and collapse to one", tv.analyse(DECOYS, FLOOR), None)
 
+print("a DVD's cell numbers are not shared segments")
+# A real Office disc: no source file, and each title's map counts its own cells.
+OFFICE = ([t(i, m, 0.9, segments="1") for i, m in
+           enumerate((23.4, 22.4, 22.45, 22.13, 22.33, 22.42))]
+          + [t(6, 44.77, 1.8, segments="1,2,3"), t(7, 7.72, 0.3, segments="1"),
+             t(13, 55.78, 1.9, segments="1,2,3,4,5,6")])
+dvd = tv.analyse(OFFICE, FLOOR)
+check("every episode is found", [x["index"] for x in dvd["episodes"]] if dvd else None,
+      [0, 1, 2, 3, 4, 5, 6])
+check("the long one is a double", dvd and dvd["doubles"], [6])
+check("the 4:3 compilation is an extra", bool(dvd) and 13 in [x["index"] for x in dvd["extras"]], True)
+
 # ── ordering ─────────────────────────────────────────────────────────────────
 
 print("segment map beats playlist numbering when they disagree")

@@ -182,7 +182,8 @@ print("which titles are extras")
 
 
 def t(i, secs, segs="", gb=1.0):
-    return {"index": i, "seconds": secs, "bytes": int(gb * 2 ** 30), "segments": segs}
+    return {"index": i, "seconds": secs, "bytes": int(gb * 2 ** 30), "segments": segs,
+            "source": "%05d.mpls" % i}
 
 
 film = t(0, 7200, "1", 30)
@@ -195,6 +196,10 @@ titles = [film,
           t(7, 300, "", 0.3), t(8, 300, "", 0.3)]   # no segments, same length and size
 picked = [x["index"] for x in rip.pick_extras(titles, film, 120)]
 check("featurettes, each once, no play-all, no other cut", picked, [2, 3, 7])
+# A DVD names no playlist, and every one-cell title's map reads "1".
+dvd = [dict(x, source="", segments="1") for x in (film, t(1, 900), t(2, 600))]
+check("a DVD's featurettes aren't copies of each other",
+      [x["index"] for x in rip.pick_extras(dvd, dvd[0], 120)], [1, 2])
 decoys = [t(i, 7200 + i, str(i), 30) for i in range(5)] + [t(9, 900, "9")]
 check("an obfuscated disc gives none", rip.pick_extras(decoys, decoys[0], 120), [])
 check("named by number and length", rip._extra_name(3, t(0, 1452)), "Extra 03 (24 min).mkv")

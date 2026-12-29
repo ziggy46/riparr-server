@@ -16,6 +16,9 @@ doesn't display the line.
 
 ## Unreleased
 
+**TV shows on DVD are recognised.** A season DVD could be offered as a film, because
+every episode looked like a copy of the same one.
+
 **Plex, Jellyfin and Emby are told when a rip lands.** Set your media server, its address
 and a token on **Settings → Library → Media server**, and a finished film, season or album
 shows up there in seconds instead of at the server's next scan. Riparr asks for a scan of

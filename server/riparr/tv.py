@@ -121,6 +121,18 @@ def parse_segments(value):
     return out
 
 
+def comparable_segments(titles):
+    """The titles, with any segment map that can't be compared between them removed.
+
+    On a Blu-ray the map names stream files, which every playlist on the disc shares. A
+    DVD has no playlist to name (no source file), and its map counts cells within each
+    title: every one-cell episode reads "1", so a season looked like one episode listed
+    six times.
+    """
+    return [t if re.search(r"\.(mpls|m2ts)", t.get("source") or "", re.I)
+            else dict(t, segments="") for t in titles]
+
+
 def _source_number(title):
     """The numeric part of a source filename, for ordering. None if there isn't one.
 
@@ -308,6 +320,7 @@ def analyse(titles, min_seconds=120):
     """
     if not titles:
         return None
+    titles = comparable_segments(titles)
 
     floor = max(int(min_seconds or 0), EPISODE_MIN_SECONDS)
     candidates = [t for t in titles if t.get("seconds", 0) >= floor]
