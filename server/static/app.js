@@ -1820,6 +1820,7 @@ function seasonPrompt(j) {
           <input id="ep-season" type="number" min="0" max="99" style="width:80px"
                  value="${plan.season === null || plan.season === undefined
                           ? "" : plan.season}">
+          <span class="help ep-count" aria-live="polite"></span>
           <span class="help">Set 0 to file these as specials.</span></label>
         <label class="f"><span>First episode</span>
           <input id="ep-first" type="number" min="1" max="999" style="width:80px"
@@ -4820,23 +4821,78 @@ function wireContent(section, sub) {
                                          episode_last: n + span - 1 });
         n += span;
       }
-      // A name the guide filled in belongs to its number, not to the row.
-      const name = r.querySelector(".ep-title");
-      if (!name.dataset.typed)
-        name.value = cell.textContent === cell.dataset.was ? name.defaultValue : "";
       r.querySelector("[data-up]").disabled = i === 0;
       r.querySelector("[data-down]").disabled = i === all.length - 1;
     });
   };
+  /* The names and the episode count belong to the season picked, so they're asked for
+     again whenever it, the series, the start, the order or a tick changes. A name or a
+     first episode the user typed is left alone. */
+  const lookUpSeason = async (root) => {
+    const button = root.querySelector("[data-answer-season]");
+    const season = root.querySelector("#ep-season");
+    const first = root.querySelector("#ep-first");
+    const count = root.querySelector(".ep-count");
+    if (!button || !season) return;
+    const asked = root.seasonAsked = (root.seasonAsked || 0) + 1;
+    if (season.value === "") { count.textContent = ""; return; }
+    const rows = [...root.querySelectorAll("#ep-rows .ep-row")];
+    const ticked = {};
+    rows.forEach(r => {
+      const box = r.querySelector(".ep-keep");
+      if (box.dataset.set) ticked[r.dataset.ti] = box.checked;
+    });
+    const series = (root.querySelector("#ep-series") || {}).value;
+    const body = { season: Number(season.value), ticked,
+                   order: rows.map(r => Number(r.dataset.ti)) };
+    // "Not listed" is no series at all, which 0 says and leaving it out wouldn't.
+    if (series !== undefined) body.series_id = Number(series || 0);
+    if (first.dataset.set && first.value) body.first_episode = Number(first.value);
+    let got;
+    try { got = await api.post(`/api/queue/${button.dataset.answerSeason}/season`, body); }
+    catch (e) { toast(e.message, "bad"); return; }
+    if (asked !== root.seasonAsked) return;     // a later change has its own answer
+    first.value = got.first_episode;
+    const n = got.episode_count;
+    count.textContent = n
+      ? `Season ${season.value} has ${n} episode${n === 1 ? "" : "s"}.` : "";
+    got.rows.forEach(e => {
+      const row = root.querySelector(`#ep-rows .ep-row[data-ti="${e.title_index}"]`);
+      if (!row) return;
+      row.querySelector(".ep-keep").checked = e.include;
+      const name = row.querySelector(".ep-title");
+      if (!name.dataset.typed) name.value = e.episode_title;
+    });
+    renumberRows(root);
+  };
+  // Warnings written for the season Riparr proposed stop being true once it changes.
+  const dropStale = (root) => root.querySelectorAll(".ep-warnings li").forEach(li => {
+    if (/season \d+ is a guess|^Season \d+ has|No season number|No episode titles|runs past the end/
+        .test(li.textContent)) li.hidden = true;
+  });
+  const soon = (root) => {
+    clearTimeout(root.seasonTimer);
+    root.seasonTimer = setTimeout(() => lookUpSeason(root), 300);
+  };
+  const changed = (el) => { const root = askRoot(el); renumberRows(root); soon(root); };
   $$("#ep-rows .ep-row").forEach(r => {
     r.classList.toggle("dropped", !r.querySelector(".ep-keep").checked);
-    r.querySelector(".ep-num").dataset.was = r.querySelector(".ep-num").textContent;
     r.querySelector(".ep-title").oninput = (e) => { e.target.dataset.typed = "1"; };
   });
-  $$("[data-up]").forEach(b => b.onclick = () => moveRow(askRoot(b), Number(b.dataset.up), -1));
-  $$("[data-down]").forEach(b => b.onclick = () => moveRow(askRoot(b), Number(b.dataset.down), 1));
-  $$("#ep-rows .ep-keep").forEach(c => c.onchange = () => renumberRows(askRoot(c)));
-  $$("#ep-season, #ep-first").forEach(el => el.oninput = () => renumberRows(askRoot(el)));
+  $$("[data-up]").forEach(b => b.onclick = () => {
+    moveRow(askRoot(b), Number(b.dataset.up), -1); soon(askRoot(b)); });
+  $$("[data-down]").forEach(b => b.onclick = () => {
+    moveRow(askRoot(b), Number(b.dataset.down), 1); soon(askRoot(b)); });
+  $$("#ep-rows .ep-keep").forEach(c => c.onchange = () => { c.dataset.set = "1"; changed(c); });
+  $$("#ep-first").forEach(el => el.oninput = () => { el.dataset.set = "1"; changed(el); });
+  // A new season or show starts its own numbering.
+  $$("#ep-season, #ep-series").forEach(el => el.addEventListener("input", () => {
+    const root = askRoot(el);
+    delete root.querySelector("#ep-first").dataset.set;
+    dropStale(root);
+    changed(el);
+  }));
+  $$("[data-answer-season]").forEach(b => lookUpSeason(askRoot(b)));
 
   $$("[data-skip]").forEach(b => b.onclick = async () => {
     if (!await askDialog({ title: "Skip this disc?", body: "<p>It's ejected without being ripped.</p>",

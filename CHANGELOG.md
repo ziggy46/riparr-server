@@ -21,7 +21,8 @@ every episode looked like a copy of the same one.
 
 **A season disc shows its episode names as soon as it's read.** If the disc doesn't say
 which season it is, Riparr guesses and asks. A double-length title is unticked when the
-season is already full without it.
+season is already full without it. Change the season on that screen and the episode
+count, names and ticks update right away.
 
 **Episode names are filled in after you set the season.** Confirming the screen could
 leave every episode unnamed, or keep old names after you changed the first episode.

@@ -1376,6 +1376,24 @@ class DiscAnswer(BaseModel):
     album: str = ""
 
 
+class SeasonPreview(BaseModel):
+    season: int
+    series_id: int = None
+    first_episode: int = None
+    order: List[int] = None
+    ticked: Dict[str, bool] = None      # only the boxes set by hand
+
+
+@app.post("/api/queue/{job_id}/season")
+def season_preview(job_id: int, body: SeasonPreview, user=Depends(require_user)):
+    """The episode count and names for the season picked on a waiting disc."""
+    preview = RIP.season_preview(job_id, body.season, body.series_id, body.first_episode,
+                                 body.order, body.ticked)
+    if preview is None:
+        raise HTTPException(status_code=404, detail="That disc isn't waiting on an answer.")
+    return preview
+
+
 @app.post("/api/queue/{job_id}/answer")
 def rip_answer(job_id: int, body: DiscAnswer, user=Depends(require_user)):
     """The other end of the "ask me" settings: `on_unknown_disc` for the name,

@@ -603,6 +603,49 @@ def _season_buttons(job_id, plan, unsure_series):
     return notify.actions(*picks, notify.open_action())
 
 
+def season_preview(job_id, season, series_id=None, first_episode=None, order=None,
+                   ticked=None):
+    """What a waiting season disc would be filed as under `season`, without saving it.
+
+    `ticked` is only the boxes the user has set by hand, {title index: bool}. With none,
+    a double-length title is ticked or not by whether the season has room for it.
+    Returns None when the job has no season plan waiting.
+    """
+    job = db.get_job(job_id)
+    plan = db.episode_plan(job) if job and job["state"] == "needs_input" else {}
+    rows = [dict(r) for r in plan.get("episodes") or []]
+    if not rows:
+        return None
+    if order:
+        place = {int(ti): i for i, ti in enumerate(order)}
+        rows.sort(key=lambda r: place.get(int(r["title_index"]), len(place)))
+    ticked = {int(k): bool(v) for k, v in (ticked or {}).items()}
+
+    if series_id is None:
+        series_id = plan.get("series_id")
+    chosen = next((c for c in plan.get("series_options") or []
+                   if c["id"] == series_id), None)
+    name = (chosen or {}).get("name") or plan.get("series")
+    guide = tv.episodes(series_id) if series_id else []
+    first = first_episode or db.next_episode(series_id, season, series_name=name) or 1
+
+    names = {(e["season"], e["number"]): e.get("name") or "" for e in guide}
+    n = first
+    for r in rows:
+        span = r["episode_last"] - r["episode"]
+        r["include"] = ticked.get(int(r["title_index"]), True)
+        r["episode"], r["episode_last"] = n, n + span
+        r["episode_title"] = names.get((season, n), "") if r["include"] else ""
+        if r["include"]:
+            n += span + 1
+    preview = {"season": season, "episodes": rows}
+    if not ticked:
+        tv.fit_to_season(preview, guide, first)
+    return {"episode_count": tv.season_length(guide, season), "first_episode": first,
+            "rows": [{k: r[k] for k in ("title_index", "include", "episode",
+                                        "episode_last", "episode_title")} for r in rows]}
+
+
 def _apply_season_answer(job, plan, season, first_episode, series_id, include,
                          episode_titles, order):
     """Fold a human's corrections into a stored season plan. Returns (plan, error).

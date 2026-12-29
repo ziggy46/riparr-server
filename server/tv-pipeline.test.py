@@ -380,6 +380,15 @@ try:
           [e["episode_title"] for e in gp["episodes"] if e["include"]][::5],
           ["S1E1", "S1E6"])
     check("no one-tap answer", len(rip._season_buttons(gj["id"], gp, True)), 1)
+    look = rip.season_preview(gj["id"], 2)
+    check("picking a season gives its count and names",
+          (look["episode_count"], look["rows"][0]["episode_title"]), (6, "S2E1"))
+    check("a season with no room leaves the long title off",
+          look["rows"][6]["include"], False)
+    look = rip.season_preview(gj["id"], 2, ticked={"6": True})
+    check("unless it was ticked by hand",
+          (look["rows"][6]["include"], look["rows"][6]["episode"]), (True, 7))
+    check("and nothing was saved", db.episode_plan(db.get_job(gj["id"]))["season"], 1)
     db.update_job(gj["id"], state="done", title="Guess Show", season=1,
                   series_id=gp["series_id"])
     check("a full season moves on to the next", guess_disc()[1]["season"], 2)
