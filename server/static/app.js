@@ -1403,6 +1403,8 @@ function sendingStrip(sending) {
 }
 
 
+const ripLabel = (n) => `Rip ${n} episode${n === 1 ? "" : "s"}`;
+
 /* What a season job is, in the four words there is room for next to its title. A TV
    job's own title is the series, which on its own reads exactly like a film -- and the
    difference between "ripping Twin Peaks" and "ripping six episodes of Twin Peaks"
@@ -1841,7 +1843,7 @@ function seasonPrompt(j) {
 
       <div class="btn-row">
         <button class="btn primary" data-answer-season="${j.id}">
-          Rip ${rows.length} episode${rows.length === 1 ? "" : "s"}</button>
+          ${ripLabel(rows.filter(e => e.include !== false).length)}</button>
         <button class="btn" data-skip="${j.id}">Skip this disc</button>
       </div>
       ${plan.series_id == null ? "" : plan.series_id < 0
@@ -1858,7 +1860,7 @@ function episodeRow(e, i, total) {
   return `
     <div class="ep-row" data-ti="${e.title_index}">
       <input type="checkbox" class="ep-keep" ${e.include === false ? "" : "checked"}>
-      <span class="ep-num">${esc(episodeCode(e))}${span ? "" : ""}</span>
+      <span class="ep-num">${e.include === false ? "—" : esc(episodeCode(e))}</span>
       <span class="ep-dur">${esc(duration(e.seconds))}</span>
       <input class="ep-title" value="${esc(e.episode_title || "")}"
              placeholder="${span ? "Two episodes in one file" : "No name"}">
@@ -4802,6 +4804,8 @@ function wireContent(section, sub) {
     renumberRows(root);
   };
   const renumberRows = (root) => {
+    const rip = root.querySelector("[data-answer-season]");
+    if (rip) rip.textContent = ripLabel(root.querySelectorAll("#ep-rows .ep-keep:checked").length);
     const seasonRaw = (root.querySelector("#ep-season") || {}).value;
     const season = seasonRaw === "" ? null : Number(seasonRaw);
     let n = Number((root.querySelector("#ep-first") || {}).value || 1);
@@ -4816,10 +4820,19 @@ function wireContent(section, sub) {
                                          episode_last: n + span - 1 });
         n += span;
       }
+      // A name the guide filled in belongs to its number, not to the row.
+      const name = r.querySelector(".ep-title");
+      if (!name.dataset.typed)
+        name.value = cell.textContent === cell.dataset.was ? name.defaultValue : "";
       r.querySelector("[data-up]").disabled = i === 0;
       r.querySelector("[data-down]").disabled = i === all.length - 1;
     });
   };
+  $$("#ep-rows .ep-row").forEach(r => {
+    r.classList.toggle("dropped", !r.querySelector(".ep-keep").checked);
+    r.querySelector(".ep-num").dataset.was = r.querySelector(".ep-num").textContent;
+    r.querySelector(".ep-title").oninput = (e) => { e.target.dataset.typed = "1"; };
+  });
   $$("[data-up]").forEach(b => b.onclick = () => moveRow(askRoot(b), Number(b.dataset.up), -1));
   $$("[data-down]").forEach(b => b.onclick = () => moveRow(askRoot(b), Number(b.dataset.down), 1));
   $$("#ep-rows .ep-keep").forEach(c => c.onchange = () => renumberRows(askRoot(c)));

@@ -802,6 +802,16 @@ def last_series_id(series_name):
     return row["series_id"] if row else None
 
 
+def latest_season(series_id, series_name):
+    """The furthest season of this show that has been ripped, or None."""
+    if not series_id and not series_name:
+        return None
+    row = conn().execute(
+        "SELECT MAX(season) AS s FROM jobs WHERE kind='tv' AND state='done' AND season>0 "
+        "AND (series_id=? OR title=?)", (series_id, series_name)).fetchone()
+    return row["s"] if row else None
+
+
 def next_episode(series_id, season, series_name=None):
     """Where the next disc of this season should start numbering, or None.
 

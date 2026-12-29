@@ -306,6 +306,88 @@ check("or into Specials when that is the setting",
       "/Specials/" in rip._episode_name(sj, rip._settings(), splan,
                                         splan["episodes"][0]), True)
 
+print("blank and unchanged name boxes aren't names somebody typed")
+_real = rip.tv.episodes
+rip.tv.episodes = lambda sid: [{"season": 2, "number": n, "name": "Ep %d" % n} for n in range(1, 9)]
+try:
+    p = {"series_id": -1, "season": None, "episodes": [
+        {"title_index": i, "episode": i + 1, "episode_last": i + 1, "episode_title": ""}
+        for i in range(3)]}
+    p, _ = rip._apply_season_answer({}, p, 2, 1, -1, None, {"0": "", "1": "Mine", "2": ""}, None)
+    check("the season fills in the names", [e["episode_title"] for e in p["episodes"]],
+          ["Ep 1", "Mine", "Ep 3"])
+    p, _ = rip._apply_season_answer({}, p, 2, 4, -1, None,
+                                    {"0": "Ep 1", "1": "Mine", "2": "Ep 3"}, None)
+    check("moving the start renames what wasn't typed",
+          [e["episode_title"] for e in p["episodes"]][::2], ["Ep 4", "Ep 6"])
+finally:
+    rip.tv.episodes = _real
+
+print("a double-length title beyond the end of the season is left out")
+guide = [{"season": 1, "number": n, "name": "Ep %d" % n, "special": False}
+         for n in range(1, 7)]
+
+
+def office():
+    rows = [{"title_index": i, "episode": i + 1, "episode_last": i + 1,
+             "episode_title": ""} for i in range(6)]
+    rows.append({"title_index": 6, "episode": 7, "episode_last": 8, "episode_title": ""})
+    return {"season": 1, "episodes": rows}
+
+
+p = office()
+rip.tv.fit_to_season(p, guide)
+check("six ticked, the long one not",
+      [r.get("include", True) for r in p["episodes"]], [True] * 6 + [False])
+check("and named", p["episodes"][0]["episode_title"], "Ep 1")
+p = office()
+rip.tv.fit_to_season(p, guide + [dict(guide[0], number=n) for n in (7, 8)])
+check("kept when the season has room for it",
+      all(r.get("include", True) for r in p["episodes"]), True)
+
+print("a disc with no season on its label gets a guess, and says so")
+_tv = (rip.tv.search_series, rip.tv.episodes, rip.tv.ids)
+# Two shows of one name, neither far better known: the unsure case.
+rip.tv.search_series = lambda n: [
+    {"id": -i, "name": "Guess Show", "year": y, "score": 100, "source": "tmdb"}
+    for i, y in ((71, "2001"), (72, "2005"))]
+rip.tv.episodes = lambda sid, *a: [
+    {"season": sn, "number": n, "name": "S%dE%d" % (sn, n), "special": False}
+    for sn in (1, 2) for n in range(1, 7)]
+rip.tv.ids = lambda sid: {}
+
+
+def guess_disc():
+    titles = [{"index": i, "seconds": 1320 + i, "bytes": 1000, "segments": "1",
+               "source": "", "chapters": 1} for i in range(6)]
+    titles.append({"index": 6, "seconds": 2686, "bytes": 2000, "segments": "1,2,3",
+                   "source": "", "chapters": 3})
+    jid = db.create_job(disc_label="GUESS_SHOW", state="identifying")
+    rip._identify_season(db.get_job(jid), rip._settings(),
+                         {"label": "GUESS_SHOW", "device": "/dev/sr0"}, titles, {})
+    return db.get_job(jid), db.episode_plan(db.get_job(jid))
+
+
+_actions = rip.notify.actions
+rip.notify.actions = lambda *a: [x or {"label": "Open", "url": "x", "kind": "open"} for x in a]
+_meta = db.get("tv_metadata")
+db.set("tv_metadata", True)
+try:
+    gj, gp = guess_disc()
+    check("season one first", (gp["season"], gj["state"]), (1, "needs_input"))
+    check("the question admits the guess", "Season 1 is a guess" in gj["question"], True)
+    check("named, with the long title left out",
+          [e["episode_title"] for e in gp["episodes"] if e["include"]][::5],
+          ["S1E1", "S1E6"])
+    check("no one-tap answer", len(rip._season_buttons(gj["id"], gp, True)), 1)
+    db.update_job(gj["id"], state="done", title="Guess Show", season=1,
+                  series_id=gp["series_id"])
+    check("a full season moves on to the next", guess_disc()[1]["season"], 2)
+finally:
+    rip.tv.search_series, rip.tv.episodes, rip.tv.ids = _tv
+    rip.notify.actions = _actions
+    db.set("tv_metadata", _meta)
+
 print("")
 shutil.rmtree(_tmp, ignore_errors=True)
 shutil.rmtree(SH.MOCK_SHARE_ROOT, ignore_errors=True)

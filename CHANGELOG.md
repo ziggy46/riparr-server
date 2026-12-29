@@ -19,6 +19,13 @@ doesn't display the line.
 **TV shows on DVD are recognised.** A season DVD could be offered as a film, because
 every episode looked like a copy of the same one.
 
+**A season disc shows its episode names as soon as it's read.** If the disc doesn't say
+which season it is, Riparr guesses and asks. A double-length title is unticked when the
+season is already full without it.
+
+**Episode names are filled in after you set the season.** Confirming the screen could
+leave every episode unnamed, or keep old names after you changed the first episode.
+
 **Plex, Jellyfin and Emby are told when a rip lands.** Set your media server, its address
 and a token on **Settings → Library → Media server**, and a finished film, season or album
 shows up there in seconds instead of at the server's next scan. Riparr asks for a scan of

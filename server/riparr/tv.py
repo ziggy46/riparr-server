@@ -713,6 +713,43 @@ def build_plan(found, season=None, first_episode=1, series=None, episode_list=No
     }
 
 
+def season_length(episode_list, season):
+    """The last episode number of `season`, or None if the guide doesn't have it."""
+    return max((e["number"] for e in episode_list or []
+                if e["season"] == season and not e["special"]), default=None)
+
+
+def fit_to_season(plan, episode_list, first_episode=1):
+    """Untick a double-length title when the season is already full without it.
+
+    A 45-minute title beside six 22-minute ones reads as a two-part episode, unless the
+    season only has six. Then it's something else -- a longer cut, a bonus -- and it
+    stays listed, unticked. Only when the rest fill the season exactly: anything looser
+    would be guessing which title to drop.
+    """
+    last = season_length(episode_list, plan.get("season"))
+    rows = plan["episodes"]
+    if last is None:
+        return
+    room = last - int(first_episode) + 1
+    over = sum(r["episode_last"] - r["episode"] + 1 for r in rows) - room
+    doubles = [r for r in rows if r["episode_last"] > r["episode"]]
+    if over <= 0 or over % 2 or over // 2 != len(doubles) or over >= room + over:
+        return
+    for r in doubles:
+        r["include"] = False
+    names = {(e["season"], e["number"]): e.get("name") or "" for e in episode_list}
+    n = int(first_episode)
+    for r in rows:
+        if not r.get("include", True):
+            r["episode_title"] = ""
+            continue
+        span = r["episode_last"] - r["episode"]
+        r["episode"], r["episode_last"] = n, n + span
+        r["episode_title"] = names.get((plan["season"], n), "")
+        n += span + 1
+
+
 def plan_warnings(plan, found, episode_list=None):
     """Everything about this plan a person would want to be told before it runs.
 
@@ -740,11 +777,18 @@ def plan_warnings(plan, found, episode_list=None):
     if found.get("play_all"):
         out.append("The “play all” title was excluded. It's every episode in "
                    "one file, and it's what gave us the episode order.")
-    if found.get("doubles"):
+    kept = [e for e in plan["episodes"] if e.get("include", True)]
+    unticked = len(plan["episodes"]) - len(kept)
+    doubles = [e for e in kept if e["episode_last"] > e["episode"]]
+    if doubles:
         out.append("%d title%s twice the usual length, numbered as a two-episode file "
                    "(S01E01-E02), which is how a premiere or finale is normally shipped."
-                   % (len(found["doubles"]), " is" if len(found["doubles"]) == 1
-                      else "s are"))
+                   % (len(doubles), " is" if len(doubles) == 1 else "s are"))
+    if unticked:
+        out.append("Season %d has %d episodes and the other titles fill it, so %d "
+                   "double-length title%s unticked. Tick it if it belongs."
+                   % (plan["season"], season_length(episode_list, plan["season"]),
+                      unticked, " is" if unticked == 1 else "s are"))
     if plan.get("season") is None:
         out.append("No season number — the disc label didn't say. Set it before this "
                    "runs or the files land without one.")
@@ -753,7 +797,7 @@ def plan_warnings(plan, found, episode_list=None):
                  and not e["special"]]
         if known:
             last = max(e["number"] for e in known)
-            over = [e for e in plan["episodes"] if e["episode_last"] > last]
+            over = [e for e in kept if e["episode_last"] > last]
             if over:
                 out.append("This numbering runs past the end of season %d, which "
                            "TVmaze says has %d episodes. The starting episode is "

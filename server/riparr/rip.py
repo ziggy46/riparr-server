@@ -590,7 +590,8 @@ def _film_buttons(job_id, candidates):
 def _season_buttons(job_id, plan, unsure_series):
     """A season disc can be answered from the notification once its season is known:
     with the show it's unsure between, or, when only the order needs a look, as it is."""
-    if plan.get("season") is None:
+    # A guessed season or an unticked title needs looking at, not one tap.
+    if plan.get("season") is None or plan.get("needs_look"):
         return notify.actions(notify.open_action())
     if unsure_series:
         options = [o for o in plan.get("series_options") or []
@@ -636,8 +637,11 @@ def _apply_season_answer(job, plan, season, first_episode, series_id, include,
     if episode_titles:
         for k, v in episode_titles.items():
             row = by_index.get(int(k))
-            if row is not None:
-                row["episode_title"] = (v or "").strip()
+            v = (v or "").strip()
+            # The form sends every box back, so only a changed, filled one was typed.
+            # Counting the blank ones left a disc with no season yet without names.
+            if row is not None and v and v != (row.get("episode_title") or ""):
+                row["episode_title"] = v
                 typed.add(int(k))
 
     # Compared to None, not to a sentinel: a TMDb show is stored as its negated id, so
@@ -691,8 +695,9 @@ def _apply_season_answer(job, plan, season, first_episode, series_id, include,
             if int(r["title_index"]) in typed:
                 continue
             meta = known.get((plan["season"], r["episode"]))
-            if meta:
-                r["episode_title"] = meta.get("name") or ""
+            # A number the guide lacks must not keep the name from the old number.
+            if known:
+                r["episode_title"] = (meta or {}).get("name") or ""
     return plan, None
 
 
@@ -1696,6 +1701,21 @@ def _identify_season(job, s, d, titles, remembered):
         if len(seasons) == 1:
             season = seasons.pop()
 
+    # Otherwise guess: carry on with the season last ripped, or start at the first, so
+    # the names and the episode count are there to check the moment the disc is read.
+    guessed = False
+    if season is None and episode_list:
+        name = (series or {}).get("name") or series_name
+        guess = db.latest_season((series or {}).get("id"), name)
+        if guess is None:
+            guess = 1
+        else:
+            done = db.next_episode((series or {}).get("id"), guess, series_name=name)
+            if done and done > (tv.season_length(episode_list, guess) or done):
+                guess += 1
+        if tv.season_length(episode_list, guess):
+            season, guessed = guess, True
+
     first = remembered.get("first_episode")
     continued = False
     if first is None:
@@ -1719,7 +1739,15 @@ def _identify_season(job, s, d, titles, remembered):
     # The show's TMDb, TVDB and IMDb IDs, for naming schemes that put them in the
     # folder name. Kept on the plan, since that's what every episode is filed from.
     plan["ids"] = tv.ids(series["id"]) if series else {}
+    tv.fit_to_season(plan, episode_list, first)
+    kept = [e for e in plan["episodes"] if e.get("include", True)]
+    unticked = len(kept) < len(plan["episodes"])
+    plan["needs_look"] = guessed or unticked
     plan["warnings"] = tv.plan_warnings(plan, found, episode_list or None)
+    if guessed:
+        plan["warnings"].insert(0, (
+            "The disc doesn\u2019t say which season it is, so season %d is a guess. "
+            "Change it if that\u2019s wrong." % season))
     if first_of_season and any(e["episode_title"] for e in plan["episodes"]):
         # The one thing no amount of reading the disc can settle. TVmaze and TVDB both
         # publish *aired* order, and a handful of shows were released on disc in
@@ -1736,8 +1764,8 @@ def _identify_season(job, s, d, titles, remembered):
     plan["extras"] = [{"title_index": t["index"], "seconds": t["seconds"],
                        "bytes": t.get("bytes") or 0} for t in found["extras"]]
     for row in plan["episodes"]:
-        row["state"] = "pending"
-        row["include"] = True
+        row["include"] = row.get("include", True)
+        row["state"] = "pending" if row["include"] else "skipped"
 
     # When to stop and show this. "unsure" -- the shipped answer -- asks only when the
     # order came from something weaker than the disc's own play-all segment map, which
@@ -1759,6 +1787,8 @@ def _identify_season(job, s, d, titles, remembered):
     # promising about season discs since before any of this was built.
     behaviour = s.get("on_season_disc", "unsure")
     ask = (season is None
+           or guessed
+           or unticked
            or behaviour == "ask"
            or (behaviour == "unsure"
                and (found["confidence"] != "high" or first_of_season or unsure_series)))
@@ -1774,10 +1804,10 @@ def _identify_season(job, s, d, titles, remembered):
                   title=(series or {}).get("name") or series_name or None,
                   disc_label=label or None, disc_family=disc_family(d),
                   disc_bytes=int(d.get("size_bytes") or 0),
-                  bytes_total=sum(e["bytes"] for e in plan["episodes"]))
+                  bytes_total=sum(e["bytes"] for e in kept))
 
     if ask:
-        n = len(plan["episodes"])
+        n = len(kept)
         if unsure_series:
             question = ("Riparr isn't sure which show “%s” is — it picked "
                         "%s. Check the series and the order before it rips."
@@ -1789,6 +1819,8 @@ def _identify_season(job, s, d, titles, remembered):
         else:
             question = ("This looks like season %d, with %d episode%s. Check the order "
                         "before Riparr rips it." % (season, n, "" if n == 1 else "s"))
+        if guessed:
+            question += " Season %d is a guess." % season
         db.stage_end(job["id"])
         db.update_job(job["id"], state="needs_input", question=question,
                       phase="Waiting for you")
